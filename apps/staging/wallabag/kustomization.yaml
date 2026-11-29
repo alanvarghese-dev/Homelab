@@ -3,4 +3,4 @@ kind: Kustomization
 resources:
   - ../../base/wallabag/
   - cloudflare.yaml
-  - cloudflare-secret.yaml
+#  - cloudflare-secret.yaml

@@ -4,4 +4,4 @@ resources:
   - ../../base/homarr/
   - configmap.yaml
   - cloudflare.yaml
-  - cloudflare-secret.yaml
+#  - cloudflare-secret.yaml

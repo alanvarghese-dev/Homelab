@@ -3,4 +3,4 @@ kind: Kustomization
 resources:
   - ../../base/mealie/
   - cloudflare.yaml
-  - cloudflare-secret.yaml
+#  - cloudflare-secret.yaml
