@@ -4,5 +4,4 @@ rancher-ca.crt
 .env 
 screenshots/
 age.agekey
-
-
+devpod-kubeconfig

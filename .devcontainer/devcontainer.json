@@ -2,11 +2,13 @@
 {
   "build": {
     "context": "..",
-    "dockerfile": "Dockerfile",
+    "dockerfile": "Dockerfile"
   },
+  "runArgs": [
+    "--add-host=host.docker.internal:host-gateway"
+  ],
   "mounts": [
     "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"
   ]
 }
-
 
