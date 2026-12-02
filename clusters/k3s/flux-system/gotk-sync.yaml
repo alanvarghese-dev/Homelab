@@ -11,7 +11,7 @@ spec:
     branch: main
   secretRef:
     name: flux-system
-  url: ssh://github.com/alanvarghese-dev/Homelab.git
+  url: ssh://git@github.com/alanvarghese-dev/homelab
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
