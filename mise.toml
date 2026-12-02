@@ -1,4 +1,5 @@
 [tools]
+age = "latest"
 docker-cli = "latest"
 flux2 = "latest"
 github-cli = "latest"
@@ -7,5 +8,6 @@ kubectl = "latest"
 kubectx = "latest"
 kubens = "latest"
 python = "latest"
+sops = "latest"
 talosctl = "latest"
 uv = "latest"
