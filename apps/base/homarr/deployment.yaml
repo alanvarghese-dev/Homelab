@@ -28,8 +28,8 @@ spec:
           envFrom:
             - configMapRef:
                 name: homarr-configmap
-                namespace: homarr
-
+            - secretRef:
+                name: homarr-secret
           ports:
             - containerPort: 7575
               protocol: TCP

@@ -3,5 +3,6 @@ kind: Kustomization
 resources:
   - ../../base/homarr/
   - configmap.yaml
+  - homarr-secret.enc.yaml
 #  - cloudflare.yaml
 #  - cloudflare-secret.yaml
