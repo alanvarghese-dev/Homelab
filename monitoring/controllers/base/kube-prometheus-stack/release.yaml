@@ -8,7 +8,7 @@ spec:
   chart:
     spec:
       chart: kube-prometheus-stack
-      version: "93.x."
+      version: "95.0"
 
       # version: "58.x"
 
