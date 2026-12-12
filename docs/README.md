@@ -1,22 +1,26 @@
 # 📚 Homelab Documentation (`docs/`)
 
-This directory is designated for deep-dive architectural documents, network topologies, runbooks, and disaster recovery procedures for the homelab.
+Index of architectural guides, application documentation, and operational references for the homelab repository.
 
 ---
 
-## 📑 Core Documentation Links
+## 📑 Documentation Index
 
-- **[Main Homelab Overview](../README.md)**: Architecture, quickstart, cluster setup, and operational cheatsheet.
-- **[Applications Guide](../apps/README.md)**: Kustomize base + overlay pattern and application onboarding.
-  - **[Linkding App Guide](../apps/base/linkding/README.md)**: Bookmark manager specs, setup, and admin commands.
-  - **[Mealie App Guide](../apps/base/mealie/README.md)**: Recipe manager specs, credentials, and feature overview.
-- **[GitOps & Clusters Guide](../clusters/README.md)**: Flux CD v2 structure, reconciliation flow, and bootstrap instructions.
+- **[Main Homelab Overview](../README.md)**: Architecture, clusters, apps catalog, monitoring, SOPS secrets, and quickstart.
+- **[Clusters & GitOps Guide](../clusters/README.md)**: Flux CD v2 sync hierarchy for `k3s` and `talos`, SOPS bootstrap, and CLI operations.
+- **[Monitoring Stack Guide](../monitoring/README.md)**: `kube-prometheus-stack` HelmRelease setup and configuration layout.
+- **[Applications Guide](../apps/README.md)**: Kustomize base + staging overlay structure and application onboarding:
+  - **[Audiobookshelf](../apps/base/Audio-bookshelf/README.md)** (`audio-bookshelf`)
+  - **[Homarr](../apps/base/homarr/README.md)** (`homarr`)
+  - **[Linkding](../apps/base/linkding/README.md)** (`linkding`)
+  - **[Mealie](../apps/base/mealie/README.md)** (`mealie`)
+  - **[Wallabag](../apps/base/wallabag/README.md)** (`wallabag`)
 
 ---
 
 ## 🔮 Planned Documentation
 
-- [ ] Ingress & DNS routing design (Traefik / NGINX / Pi-hole / Cloudflare Tunnel)
-- [ ] TLS certificate automation runbook (`cert-manager` with Let's Encrypt / ACME)
-- [ ] Secrets management policy (SOPS with Age or HashiCorp Vault)
-- [ ] Backup & restoration strategy for PVCs (`local-path-provisioner` snapshots / Velero)
+- [ ] External ingress & Cloudflare Tunnel (`cloudflared`) routing architecture
+- [ ] Talos Linux node provisioning & `talosctl` upgrade runbook
+- [ ] Persistent volume backup and disaster recovery strategy
+- [ ] Custom Grafana dashboards and `PrometheusRule` alerting guidelines

@@ -1,6 +1,6 @@
 # 🍲 Mealie Application
 
-[Mealie](https://mealie.io/) is a self-hosted recipe manager and meal planner with a clean REST API and a modern web interface. It allows you to scrape recipes automatically from across the web, plan weekly meals, and generate shopping lists.
+[Mealie](https://mealie.io/) is a self-hosted recipe manager and meal planner with a REST API and modern web interface. It lets you scrape recipes from URLs, plan weekly meals, and generate shopping lists.
 
 ---
 
@@ -12,26 +12,30 @@
 | **Container Image** | `ghcr.io/mealie-recipes/mealie:v1.3.0` |
 | **Internal Port** | `9000` |
 | **Service Type** | `ClusterIP` |
-| **Current Replicas** | `1` |
+| **Replicas** | `1` |
 | **Persistent Storage** | `500Mi` (`mealie-data-pvc`) |
 | **Data Mount Path** | `/app/data` |
 | **Run As User/Group** | `33:33` (`www-data`) |
-| **Privilege Escalation**| `false` |
+| **Privilege Escalation** | `false` |
 
 ---
 
 ## 📁 Manifests Breakdown
 
-- **[`namespace.yaml`](file:///Users/iti/Documents/My%20Mac%20Docu/Homelab/apps/base/mealie/namespace.yaml)**: Creates the isolated `mealie` namespace.
-- **[`deployment.yaml`](file:///Users/iti/Documents/My%20Mac%20Docu/Homelab/apps/base/mealie/deployment.yaml)**: Defines the `mealie` Deployment:
+### Base (`apps/base/mealie/`)
+- **[`namespace.yaml`](namespace.yaml)**: Creates the isolated `mealie` namespace.
+- **[`deployment.yaml`](deployment.yaml)**: Defines the `mealie` Deployment:
   - Image: `ghcr.io/mealie-recipes/mealie:v1.3.0`.
   - Exposes container port `9000`.
   - Enforces non-root security context (`runAsUser: 33`, `runAsGroup: 33`, `fsGroup: 33` for `www-data`).
   - Blocks privilege escalation (`allowPrivilegeEscalation: false`).
   - Mounts `mealie-data-pvc` to `/app/data`.
-- **[`service.yaml`](file:///Users/iti/Documents/My%20Mac%20Docu/Homelab/apps/base/mealie/service.yaml)**: Internal `ClusterIP` service routing port `9000` to `app: mealie`.
-- **[`storage.yaml`](file:///Users/iti/Documents/My%20Mac%20Docu/Homelab/apps/base/mealie/storage.yaml)**: PersistentVolumeClaim `mealie-data-pvc` requesting `500Mi` of `ReadWriteOnce` storage via `local-path-provisioner`.
-- **[`kustomization.yaml`](file:///Users/iti/Documents/My%20Mac%20Docu/Homelab/apps/base/mealie/kustomization.yaml)**: Aggregates the base manifests into a reusable Kustomize package.
+- **[`service.yaml`](service.yaml)**: Internal `ClusterIP` service routing port `9000` to `app: mealie`.
+- **[`storage.yaml`](storage.yaml)**: PersistentVolumeClaim `mealie-data-pvc` requesting `500Mi` (`ReadWriteOnce`).
+- **[`kustomization.yaml`](kustomization.yaml)**: Aggregates the base manifests into a reusable Kustomize package.
+
+### Staging Overlay (`apps/staging/mealie/`)
+- **[`kustomization.yaml`](../../staging/mealie/kustomization.yaml)**: References `../../base/mealie/`.
 
 ---
 
@@ -47,22 +51,22 @@ kubectl port-forward -n mealie svc/mealie 9000:9000
 Open **[http://localhost:9000](http://localhost:9000)** in your browser.
 
 ### 2. Default Login Credentials
-Mealie provides a default administrator account upon initialization:
+Mealie initializes with a default administrator account:
 
 - **Email**: `changeme@example.com`
 - **Password**: `MyPassword`
 
 > [!CAUTION]
-> **Change Credentials Immediately**: Navigate to **User Profile / Settings** immediately after logging in to change your email and set a secure password!
+> **Change Credentials Immediately**: Navigate to **User Profile / Settings** right after logging in to update the email and password.
 
 ---
 
-## ✨ Key Features & Capabilities
+## ✨ Key Features
 
-1. **Automatic Recipe Scraping**: Paste any recipe URL (e.g., from NYT Cooking, BBC Good Food, Allrecipes), and Mealie extracts ingredients, instructions, and imagery using Schema.org metadata.
-2. **Interactive Meal Planner**: Plan breakfast, lunch, and dinner on an interactive weekly calendar.
-3. **Smart Shopping Lists**: Add recipe ingredients directly to categorized grocery lists that sync across devices.
-4. **Browser Bookmarklet**: Use the Mealie bookmarklet to import recipes with a single click.
+1. **Automatic Recipe Scraping**: Paste any recipe URL and Mealie extracts ingredients, instructions, and imagery via Schema.org metadata.
+2. **Interactive Meal Planner**: Plan breakfast, lunch, and dinner on a weekly calendar.
+3. **Smart Shopping Lists**: Add recipe ingredients directly to categorized grocery lists.
+4. **Browser Bookmarklet**: Import recipes with one click.
 
 ---
 
@@ -70,10 +74,10 @@ Mealie provides a default administrator account upon initialization:
 
 > [!NOTE]
 > Mealie operates with an embedded **SQLite** database stored in `/app/data/mealie.db`.
-> 
-> Because SQLite does not support concurrent write operations across multiple processes and the PVC uses `ReadWriteOnce`, the deployment is configured with **`replicas: 1`** to ensure data integrity and prevent write contention.
-> 
-> To run multiple replicas with horizontal scaling in the future, configure an external PostgreSQL database via environment variables (`DB_ENGINE: postgres`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_SERVER`, `POSTGRES_PORT`, `POSTGRES_DB`).
+>
+> Because SQLite does not support concurrent writes across multiple processes and the PVC uses `ReadWriteOnce`, the deployment runs with **`replicas: 1`**.
+>
+> For horizontal scaling, configure an external PostgreSQL database (`DB_ENGINE: postgres`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_SERVER`, `POSTGRES_PORT`, `POSTGRES_DB`).
 
 ---
 

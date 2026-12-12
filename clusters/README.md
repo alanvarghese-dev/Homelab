@@ -1,6 +1,6 @@
 # ☸️ Clusters Directory (`clusters/`)
 
-This directory contains the root GitOps configuration entrypoints for **Flux CD (v2)**. Flux uses the manifests defined here to bootstrap itself, declare sources (Git repositories), and continuously synchronize target directories into each cluster environment.
+This directory contains the root GitOps entrypoints for **Flux CD (v2)** across each Kubernetes cluster environment.
 
 ---
 
@@ -9,107 +9,95 @@ This directory contains the root GitOps configuration entrypoints for **Flux CD 
 ```text
 clusters/
 ├── README.md                      # This documentation guide
-├── staging/                       # Active local staging cluster (Rancher Desktop / k3s)
-│   ├── apps.yaml                  # Flux Kustomization pointing to ./apps/staging
-│   └── flux-system/               # Core Flux CD system manifests
-│       ├── gotk-components.yaml   # Flux controller components (Toolkit v2)
-│       ├── gotk-sync.yaml         # GitRepository source & root cluster sync Kustomization
-│       └── kustomization.yaml     # Kustomize manifest aggregating gotk-* files
-└── production/                    # Production cloud cluster (Azure AKS / reserved)
+├── k3s/                           # k3s cluster GitOps root
+│   ├── kustomization.yaml         # Aggregates flux-system, apps.yaml, monitoring.yaml
+│   ├── apps.yaml                  # Flux Kustomization -> ./apps/staging (with SOPS/Age)
+│   ├── monitoring.yaml            # Flux Kustomizations -> ./monitoring/{controllers,configs}/staging
+│   └── flux-system/               # Flux toolkit components & Git sync manifests
+│       ├── gotk-components.yaml
+│       ├── gotk-sync.yaml
+│       └── kustomization.yaml
+├── talos/                         # Talos Linux cluster GitOps root
+│   ├── kustomization.yaml         # Aggregates flux-system, apps.yaml, monitoring.yaml
+│   ├── apps.yaml                  # Flux Kustomization -> ./apps/staging (with SOPS/Age)
+│   ├── monitoring.yaml            # Flux Kustomizations -> ./monitoring/{controllers,configs}/staging
+│   └── flux-system/               # Flux toolkit components & Git sync manifests
+│       ├── gotk-components.yaml
+│       ├── gotk-sync.yaml
+│       └── kustomization.yaml
+└── rancher/                       # Reserved placeholder for Rancher cluster manifests
 ```
 
 ---
 
 ## 🔄 Flux CD Sync Hierarchy
 
-Flux synchronizes the staging environment using a layered two-tier architecture:
+Both `k3s` and `talos` follow the same multi-Kustomization reconciliation hierarchy:
 
 ```mermaid
 flowchart TD
-    subgraph GitRepo ["GitRepository: flux-system"]
-        Git["ssh://github.com/alanvarghese-dev/Homelab.git<br/>branch: main (check interval: 1m)"]
-    end
+    Git["GitRepository: flux-system<br/>ssh://git@github.com/alanvarghese-dev/homelab<br/>branch: main (interval: 1m)"]
 
-    subgraph Sync1 ["1. Root Cluster Sync"]
-        KustRoot["Kustomization: flux-system<br/>Path: ./clusters/staging<br/>Interval: 10m"]
-    end
+    Root["Kustomization: flux-system<br/>Path: ./clusters/k3s or ./clusters/talos<br/>Interval: 10m | Prune: true"]
 
-    subgraph Sync2 ["2. Application Workload Sync"]
-        KustApps["Kustomization: apps<br/>Path: ./apps/staging<br/>Interval: 1m<br/>Prune: true"]
-    end
+    Apps["Kustomization: apps<br/>Path: ./apps/staging<br/>Interval: 1m | Prune: true | SOPS: sops-age"]
 
-    subgraph Workloads ["Kubernetes Workloads"]
-        LD["linkding namespace<br/>(Deployment, Svc, PVC)"]
-        ML["mealie namespace<br/>(Deployment, Svc, PVC)"]
-    end
+    MonCtrl["Kustomization: monitoring-controllers<br/>Path: ./monitoring/controllers/staging<br/>Interval: 1m | Prune: true"]
 
-    Git --> KustRoot
-    KustRoot -->|Applies| KustApps
-    KustApps -->|Deploys & Prunes| LD
-    KustApps -->|Deploys & Prunes| ML
+    MonCfg["Kustomization: monitoring-configs<br/>Path: ./monitoring/configs/staging<br/>Interval: 1m | Prune: true"]
+
+    Git --> Root
+    Root --> Apps
+    Root --> MonCtrl
+    Root --> MonCfg
 ```
 
-### 1. Root Cluster Sync (`clusters/staging/flux-system/gotk-sync.yaml`)
-- **`GitRepository/flux-system`**: Polls the `main` branch of `ssh://github.com/alanvarghese-dev/Homelab.git` every 1 minute.
-- **`Kustomization/flux-system`**: Applies the `./clusters/staging` path every 10 minutes to maintain core GitOps infrastructure.
+### Sync Definitions
+- **Root Sync (`flux-system/gotk-sync.yaml`)**: Polls `main` every `1m` via `GitRepository/flux-system` and reconciles the cluster root (`./clusters/k3s` or `./clusters/talos`) every `10m`.
+- **Applications (`apps.yaml`)**: Reconciles `./apps/staging` every `1m` (`prune: true`) and decrypts SOPS-encrypted secrets using the `sops-age` secret in `flux-system`.
+- **Monitoring (`monitoring.yaml`)**: Reconciles `./monitoring/controllers/staging` (`monitoring-controllers`) and `./monitoring/configs/staging` (`monitoring-configs`) every `1m` (`prune: true`).
 
-### 2. Application Workload Sync (`clusters/staging/apps.yaml`)
-- **`Kustomization/apps`**: Watches `./apps/staging` with an interval of 1 minute and `prune: true`.
-- Automatically discovers and synchronizes all application overlays (`apps/staging/linkding`, `apps/staging/mealie`).
-- Ensures automatic deletion (pruning) of removed resources when manifests are deleted in Git.
+---
+
+## 🔐 SOPS Decryption Prerequisite
+
+Because `apps.yaml` enables SOPS decryption (`secretRef.name: sops-age`), each cluster must have the `sops-age` secret created in the `flux-system` namespace before encrypted secrets (e.g., Homarr and Linkding secrets) can reconcile:
+
+```bash
+kubectl create secret generic sops-age \
+  --namespace=flux-system \
+  --from-file=age.agekey=./age.agekey
+```
+
+---
+
+## 🚀 Bootstrapping a Cluster
+
+Example Flux bootstrap command for a cluster root (replace `<cluster>` with `k3s` or `talos`):
+
+```bash
+flux bootstrap github \
+  --owner=alanvarghese-dev \
+  --repository=homelab \
+  --branch=main \
+  --path=clusters/<cluster> \
+  --personal
+```
 
 ---
 
 ## 🛠 Useful Flux Operations
 
-### Check Sync Status
 ```bash
-# Check status of all Flux controllers and synchronized components
+# View all Flux sources, kustomizations, and helmreleases
 flux get all -A
 
-# Check Git repository fetch status
-flux get sources git
-
-# Check Kustomization reconciliation status
-flux get kustomizations
-```
-
-### Trigger Manual Reconciliation
-```bash
-# Force immediate git pull by source-controller
+# Force immediate Git pull and reconciliation
 flux reconcile source git flux-system
-
-# Force immediate reconciliation of application workloads
 flux reconcile kustomization apps --with-source
-```
+flux reconcile kustomization monitoring-controllers --with-source
 
-### Suspend & Resume Reconciliations
-Useful when performing maintenance or testing manual changes without Flux immediately reverting them:
-```bash
-# Pause reconciliation of apps
+# Suspend / resume reconciliation during maintenance
 flux suspend kustomization apps
-
-# Resume reconciliation of apps
 flux resume kustomization apps
 ```
-
----
-
-## 🚀 How This Cluster Was Bootstrapped
-
-The staging cluster was bootstrapped using the Flux CLI:
-
-```bash
-flux bootstrap github \
-  --owner=alanvarghese-dev \
-  --repository=Homelab \
-  --branch=main \
-  --path=clusters/staging \
-  --personal
-```
-
-This command:
-1. Created the `flux-system` namespace on the Kubernetes cluster.
-2. Installed Flux v2 CRDs and controllers (`source-controller`, `kustomize-controller`, `helm-controller`, `notification-controller`).
-3. Generated deploy keys and configured SSH credentials in Kubernetes secrets.
-4. Committed and pushed the initial `gotk-*` manifests to `clusters/staging/flux-system/`.

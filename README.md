@@ -1,34 +1,30 @@
 # 🏠 Kubernetes Homelab
 
-[![Kubernetes](https://img.shields.io/badge/Kubernetes-v1.30+-326CE5?style=flat&logo=kubernetes&logoColor=white)](https://kubernetes.io/)
+[![Kubernetes](https://img.shields.io/badge/Kubernetes-k3s_%7C_Talos-326CE5?style=flat&logo=kubernetes&logoColor=white)](https://kubernetes.io/)
 [![Flux CD](https://img.shields.io/badge/GitOps-Flux_CD_v2-5B52FF?style=flat&logo=flux&logoColor=white)](https://fluxcd.io/)
 [![Kustomize](https://img.shields.io/badge/Manifests-Kustomize-326CE5?style=flat&logo=kubernetes&logoColor=white)](https://kustomize.io/)
-[![Rancher Desktop](https://img.shields.io/badge/Runtime-Rancher_Desktop_(k3s)-0075A8?style=flat&logo=suse&logoColor=white)](https://rancherdesktop.io/)
-[![DevPod](https://img.shields.io/badge/Dev_Environment-DevPod-673AB7?style=flat&logo=docker&logoColor=white)](https://devpod.sh/)
+[![Helm](https://img.shields.io/badge/Charts-Helm-0F1689?style=flat&logo=helm&logoColor=white)](https://helm.sh/)
+[![SOPS](https://img.shields.io/badge/Secrets-SOPS_%2B_Age-35495E?style=flat)](https://getsops.io/)
+[![Prometheus](https://img.shields.io/badge/Monitoring-kube--prometheus--stack-E6522C?style=flat&logo=prometheus&logoColor=white)](https://github.com/prometheus-community/helm-charts)
 [![Mise](https://img.shields.io/badge/Toolchain-Mise-FFA000?style=flat)](https://mise.jdx.dev/)
 
-A declarative, GitOps-driven homelab engineered for **Kubernetes experimentation, self-hosting, and infrastructure automation**. Built with **Flux CD (v2)** continuously reconciling state directly from Git, orchestrated locally on **Rancher Desktop (k3s)**, and developed inside reproducible **DevPod** containers.
-
----
-
-> **🎯 Purpose**: Provide a zero-drift, declarative sandbox for hosting self-hosted utilities, testing cloud-native networking, and mastering production-grade GitOps workflows locally with a seamless path to cloud infrastructure.
+A declarative, GitOps-driven Kubernetes homelab managed with **Flux CD v2**, **Kustomize**, **Helm**, and **SOPS + Age**. Designed to run consistently across **k3s** and **Talos Linux** clusters with reproducible tooling via **DevContainer** and **Mise**.
 
 ---
 
 ## 📑 Table of Contents
 
 - [Architecture Overview](#-architecture-overview)
+- [Clusters](#-clusters)
 - [Deployed Applications](#-deployed-applications)
-  - [1. Linkding (Bookmarks Manager)](#1-linkding-bookmarks-manager)
-  - [2. Mealie (Recipe Manager & Meal Planner)](#2-mealie-recipe-manager--meal-planner)
+- [Monitoring Stack](#-monitoring-stack)
+- [Secrets Management (SOPS + Age)](#-secrets-management-sops--age)
 - [Repository Structure](#-repository-structure)
-- [GitOps Architecture (Flux CD)](#-gitops-architecture-flux-cd)
-- [Quickstart & Environment Setup](#-quickstart--environment-setup)
-- [Accessing the Applications](#-accessing-the-applications)
-- [Day-2 Operations & Flux CLI Cheatsheet](#-day-2-operations--flux-cli-cheatsheet)
+- [Quickstart & Tooling Setup](#-quickstart--tooling-setup)
+- [Accessing Services](#-accessing-services)
+- [Day-2 Operations](#-day-2-operations)
 - [Adding New Applications](#-adding-new-applications)
-- [Workload Security Standards](#-workload-security-standards)
-- [Roadmap & Next Steps](#-roadmap--next-steps)
+- [Roadmap](#-roadmap)
 
 ---
 
@@ -37,69 +33,110 @@ A declarative, GitOps-driven homelab engineered for **Kubernetes experimentation
 ```mermaid
 flowchart TD
     subgraph Git ["GitHub Repository (main branch)"]
-        GitRepo["alanvarghese-dev/Homelab.git"]
-        ClusterDir["clusters/staging/"]
+        Repo["alanvarghese-dev/homelab"]
+        ClusterK3s["clusters/k3s/"]
+        ClusterTalos["clusters/talos/"]
         AppsStaging["apps/staging/"]
-        AppsBase["apps/base/"]
+        MonControllers["monitoring/controllers/staging/"]
+        MonConfigs["monitoring/configs/staging/"]
     end
 
-    subgraph Cluster ["Local Kubernetes (Rancher Desktop / k3s)"]
-        subgraph Flux ["flux-system namespace"]
-            SC["source-controller<br/>(GitRepository: flux-system)"]
-            KC["kustomize-controller<br/>(Kustomization: flux-system)"]
-            KCApps["kustomize-controller<br/>(Kustomization: apps)"]
-        end
-
-        subgraph StorageClass ["CSI / Storage"]
-            LP["local-path-provisioner"]
-        end
-
-        subgraph LinkdingNS ["linkding namespace"]
-            LinkdingDep["Deployment: linkding<br/>(1 Replica, Port 9090)"]
-            LinkdingSvc["Service: linkding<br/>(ClusterIP: 9090)"]
-            LinkdingPVC["PVC: linkding-data-pvc<br/>(1Gi ReadWriteOnce)"]
-        end
-
-        subgraph MealieNS ["mealie namespace"]
-            MealieDep["Deployment: mealie<br/>(1 Replica, Port 9000)"]
-            MealieSvc["Service: mealie<br/>(ClusterIP: 9000)"]
-            MealiePVC["PVC: mealie-data-pvc<br/>(500Mi ReadWriteOnce)"]
-        end
+    subgraph Flux ["Flux CD v2 (flux-system namespace)"]
+        SC["source-controller<br/>(GitRepository: flux-system, 1m)"]
+        KC["kustomize-controller<br/>(flux-system, 10m)"]
+        KCApps["Kustomization: apps<br/>(1m, prune: true, SOPS/Age)"]
+        KCMonCtrl["Kustomization: monitoring-controllers<br/>(1m, prune: true)"]
+        KCMonCfg["Kustomization: monitoring-configs<br/>(1m, prune: true)"]
+        HC["helm-controller<br/>(HelmRelease: kube-prometheus-stack)"]
     end
 
-    GitRepo -->|Fetch every 1m| SC
-    SC -->|Notify| KC
-    KC -->|Reconcile clusters/staging| KCApps
-    KCApps -->|Reconcile ./apps/staging| LinkdingNS
-    KCApps -->|Reconcile ./apps/staging| MealieNS
-    LinkdingDep --> LinkdingPVC
-    MealieDep --> MealiePVC
-    LP -.->|Binds PV| LinkdingPVC
-    LP -.->|Binds PV| MealiePVC
+    subgraph Workloads ["Cluster Workloads"]
+        Apps["Applications<br/>audio-bookshelf | homarr | linkding | mealie | wallabag"]
+        Mon["Monitoring<br/>monitoring namespace (Prometheus, Grafana, Alertmanager)"]
+    end
+
+    Repo --> SC
+    SC --> KC
+    KC --> ClusterK3s
+    KC --> ClusterTalos
+    KC --> KCApps
+    KC --> KCMonCtrl
+    KC --> KCMonCfg
+    KCApps -->|Decrypted via sops-age| Apps
+    KCMonCtrl --> HC --> Mon
+    KCMonCfg --> Mon
 ```
+
+Both active cluster roots ([`clusters/k3s/`](clusters/k3s/) and [`clusters/talos/`](clusters/talos/)) reconcile the shared application overlays (`./apps/staging`) and monitoring stack (`./monitoring/controllers/staging` and `./monitoring/configs/staging`) with automatic pruning (`prune: true`).
+
+---
+
+## ☸️ Clusters
+
+| Cluster Root | Target Runtime | Sync Path | Apps Overlay | Monitoring | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **[k3s](clusters/k3s/)** | k3s | `./clusters/k3s` | `./apps/staging` | `./monitoring/*/staging` | Active |
+| **[Talos](clusters/talos/)** | Talos Linux | `./clusters/talos` | `./apps/staging` | `./monitoring/*/staging` | Active |
+| **[Rancher](clusters/rancher/)** | Rancher | — | — | — | Reserved |
+
+See the [Clusters Guide](clusters/README.md) for Flux sync hierarchy, bootstrap commands, and operations.
 
 ---
 
 ## 📦 Deployed Applications
 
-Currently, two applications are deployed to the cluster under declarative GitOps management using Kustomize bases and environment overlays:
+All applications are defined using Kustomize bases under [`apps/base/`](apps/base/) and deployed via [`apps/staging/`](apps/staging/):
 
-| Application | Namespace | Image | Replicas | Service Port | PVC Size | Mount Path | Purpose |
-| :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- |
-| **[Linkding](apps/base/linkding/README.md)** | `linkding` | `sissbruecker/linkding:1.31.0` | `1` | `9090/TCP` | `1Gi` | `/etc/linkding/data` | Self-hosted, lightweight bookmark manager with archiving and tagging |
-| **[Mealie](apps/base/mealie/README.md)** | `mealie` | `ghcr.io/mealie-recipes/mealie:v1.3.0` | `1` | `9000/TCP` | `500Mi` | `/app/data` | Recipe manager, meal planner, and automatic recipe scraper |
+| Application | Namespace | Image | Replicas | Service Port | Persistent Storage | Docs |
+| :--- | :--- | :--- | :---: | :---: | :--- | :--- |
+| **Audiobookshelf** | `audio-bookshelf` | `ghcr.io/advplyr/audiobookshelf:latest` | `1` | `3005/TCP` | `3 × 1Gi` (`/config`, `/metadata`, `/audiobooks`) | [Guide](apps/base/Audio-bookshelf/README.md) |
+| **Homarr** | `homarr` | `ghcr.io/homarr-labs/homarr:latest` | `1` | `7575/TCP` | `3 × 1Gi` (`/app/data/configs`, `/app/database`, `/app/public/icons`) | [Guide](apps/base/homarr/README.md) |
+| **Linkding** | `linkding` | `sissbruecker/linkding:1.31.0` | `1` | `9090/TCP` | `1Gi` (`/etc/linkding/data`) | [Guide](apps/base/linkding/README.md) |
+| **Mealie** | `mealie` | `ghcr.io/mealie-recipes/mealie:v1.3.0` | `1` | `9000/TCP` | `500Mi` (`/app/data`) | [Guide](apps/base/mealie/README.md) |
+| **Wallabag** | `wallabag` | `docker.io/wallabag/wallabag:latest` | `1` | `7005/TCP` → `80` | None configured | [Guide](apps/base/wallabag/README.md) |
 
-### 1. Linkding (Bookmarks Manager)
-- **Features**: Fast bookmarking, automated webpage archival, tagging, search, browser extension support.
-- **Manifests**: Defined under [`apps/base/linkding/`](apps/base/linkding/) and staged via [`apps/staging/linkding/`](apps/staging/linkding/).
-- **Security**: Runs unprivileged with `runAsUser: 33` (`www-data`), `runAsGroup: 33`, `fsGroup: 33`, and `allowPrivilegeEscalation: false`.
-- **Docs**: Read the detailed [Linkding Application Guide](apps/base/linkding/README.md).
+See the [Applications Guide](apps/README.md) for conventions, Kustomize overlay structure, and onboarding steps.
 
-### 2. Mealie (Recipe Manager & Meal Planner)
-- **Features**: Automatic recipe scraping from URLs, interactive shopping lists, meal planning calendar, multi-user support.
-- **Manifests**: Defined under [`apps/base/mealie/`](apps/base/mealie/) and staged via [`apps/staging/mealie/`](apps/staging/mealie/).
-- **Security**: Runs with non-root security context `runAsUser: 33` (`www-data`), `runAsGroup: 33`, `fsGroup: 33`, and `allowPrivilegeEscalation: false`.
-- **Docs**: Read the detailed [Mealie Application Guide](apps/base/mealie/README.md).
+---
+
+## 📊 Monitoring Stack
+
+Cluster observability is deployed in the `monitoring` namespace via Flux `HelmRelease` using **`kube-prometheus-stack`** (chart version `95.0` from `prometheus-community`):
+
+- **Controllers**: [`monitoring/controllers/base/kube-prometheus-stack/`](monitoring/controllers/base/kube-prometheus-stack/) & [`monitoring/controllers/staging/`](monitoring/controllers/staging/)
+- **Configs**: [`monitoring/configs/base/`](monitoring/configs/base/) & [`monitoring/configs/staging/`](monitoring/configs/staging/) *(reserved for custom dashboards, `PrometheusRule` alerts, and scrape configs)*
+- **Features**: Automated CRD install/upgrade (`CreateReplace`) and drift detection enabled.
+
+See the [Monitoring Guide](monitoring/README.md) for full details.
+
+---
+
+## 🔐 Secrets Management (SOPS + Age)
+
+Secrets are stored encrypted in Git using **Mozilla SOPS** and **Age** public-key encryption:
+
+- **SOPS Rules**: Configured in [`sops.yaml`](sops.yaml) to encrypt only `data` and `stringData` fields (`encrypted_regex: ^(data|stringData)$`) for `.yaml` files.
+- **Flux Decryption**: Both `apps` Kustomizations ([`clusters/k3s/apps.yaml`](clusters/k3s/apps.yaml) and [`clusters/talos/apps.yaml`](clusters/talos/apps.yaml)) configure `spec.decryption` with `provider: sops` and `secretRef: { name: sops-age }`.
+- **Encrypted Secrets in Repo**:
+  - [`apps/staging/homarr/homarr-secret.enc.yaml`](apps/staging/homarr/homarr-secret.enc.yaml) (`SECRET_ENCRYPTION_KEY`)
+  - [`apps/staging/linkding/linkding-container-env-secret.yaml`](apps/staging/linkding/linkding-container-env-secret.yaml) (`LD_SUPERUSER_NAME`, `LD_SUPERUSER_PASSWORD`)
+
+> [!IMPORTANT]
+> Local private keys (`age.agekey`), `.env`, and cluster kubeconfigs (`rancher-kubeconfig`, `devpod-kubeconfig`, `rancher-ca.crt`) are excluded via [`.gitignore`](.gitignore) and must **never** be committed to Git.
+
+### Bootstrapping the `sops-age` Secret in a Cluster
+
+```bash
+kubectl create secret generic sops-age \
+  --namespace=flux-system \
+  --from-file=age.agekey=./age.agekey
+```
+
+### Encrypting a Secret Locally
+
+```bash
+sops --config sops.yaml --encrypt --in-place path/to/secret.yaml
+```
 
 ---
 
@@ -107,235 +144,133 @@ Currently, two applications are deployed to the cluster under declarative GitOps
 
 ```text
 .
-├── .devcontainer/                             # Reproducible DevPod environment configuration
-│   ├── devcontainer.json                      # DevContainer config (binds host Docker socket)
-│   └── Dockerfile                             # Ubuntu 26.04 image with Mise pre-configured
-├── apps/                                      # Application manifests (Base + Overlays)
-│   ├── README.md                              # Application onboarding & architecture guide
-│   ├── base/                                  # Common Kustomize application bases
-│   │   ├── linkding/                          # Linkding base manifests (Deployment, Svc, PVC, NS)
-│   │   │   ├── deployment.yaml
-│   │   │   ├── kustomization.yaml
-│   │   │   ├── namespace.yaml
-│   │   │   ├── service.yaml
-│   │   │   ├── storage.yaml
-│   │   │   └── README.md
-│   │   └── mealie/                            # Mealie base manifests (Deployment, Svc, PVC, NS)
-│   │       ├── deployment.yaml
-│   │       ├── kustomization.yaml
-│   │       ├── namespace.yaml
-│   │       ├── service.yaml
-│   │       ├── storage.yaml
-│   │       └── README.md
-│   ├── staging/                               # Staging environment overlays
-│   │   ├── linkding/kustomization.yaml        # References ../../base/linkding/
-│   │   └── mealie/kustomization.yaml          # References ../../base/mealie/
-│   └── production/                            # Production environment overlays (future)
-│       └── linkding/
-├── clusters/                                  # Flux CD cluster roots
-│   ├── README.md                              # Flux CD cluster structure guide
-│   ├── staging/                               # Active staging cluster definition
-│   │   ├── apps.yaml                          # Flux Kustomization targeting ./apps/staging
-│   │   └── flux-system/                       # Flux controllers & cluster Git sync
-│   │       ├── gotk-components.yaml           # Flux operator components (Toolkit v2)
-│   │       ├── gotk-sync.yaml                 # GitRepository and root cluster Kustomization
-│   │       └── kustomization.yaml
-│   └── production/                            # Production cluster entrypoint (reserved)
-├── infrastructure/                            # Core cluster infrastructure dependencies
-│   ├── configs/                               # Cluster-wide configs (staging/prod/base)
-│   └── controllers/                           # Ingress, cert-manager, external-dns, etc.
+├── .devcontainer/                             # Ubuntu 26.04 DevContainer with Mise & Docker socket mount
+│   ├── devcontainer.json
+│   └── Dockerfile
+├── apps/                                      # Application workloads (Kustomize base + overlays)
+│   ├── README.md
+│   ├── base/
+│   │   ├── Audio-bookshelf/                   # Audiobookshelf base manifests & README
+│   │   ├── homarr/                            # Homarr base manifests & README
+│   │   ├── linkding/                          # Linkding base manifests & README
+│   │   ├── mealie/                            # Mealie base manifests & README
+│   │   └── wallabag/                          # Wallabag base manifests & README
+│   └── staging/                               # Staging overlays & SOPS-encrypted secrets
+│       ├── Audio-bookshelf/
+│       ├── homarr/
+│       ├── linkding/
+│       ├── mealie/
+│       └── wallabag/
+├── clusters/                                  # Flux CD v2 cluster roots
+│   ├── README.md
+│   ├── k3s/                                   # k3s cluster sync & Flux components
+│   ├── talos/                                 # Talos Linux cluster sync & Flux components
+│   └── rancher/                               # Reserved Rancher cluster directory
 ├── monitoring/                                # Observability stack
-│   ├── configs/                               # Dashboards, PrometheusRule alerts, scrapes
-│   └── controllers/                           # Prometheus, Grafana, Loki (reserved)
-├── docs/                                      # Extended documentation and architecture notes
-├── mise.toml                                  # Tool versioning configuration (helm, kubectl, flux, etc.)
-└── README.md                                  # Homelab main documentation (this file)
+│   ├── README.md
+│   ├── configs/                               # Custom dashboards, alerts, and scrape configs
+│   │   ├── base/
+│   │   └── staging/
+│   └── controllers/                           # HelmRepository & HelmRelease for kube-prometheus-stack
+│       ├── base/kube-prometheus-stack/
+│       └── staging/
+├── docs/                                      # Documentation index
+│   └── README.md
+├── mise.toml                                  # CLI toolchain specification
+├── sops.yaml                                  # SOPS + Age encryption rules
+└── README.md                                  # Main repository documentation (this file)
 ```
 
 ---
 
-## 🔄 GitOps Architecture (Flux CD)
+## 🚀 Quickstart & Tooling Setup
 
-The cluster state is continuously driven by Flux CD using two primary synchronization layers:
+### 1. CLI Toolchain via Mise
 
-```
-GitRepository (flux-system) -> clusters/staging/flux-system/gotk-sync.yaml
-  │
-  ├── 1. Kustomization (flux-system) -> watches ./clusters/staging (interval: 10m)
-  │      └── Syncs flux-system and registers apps.yaml
-  │
-  └── 2. Kustomization (apps) -> watches ./apps/staging (interval: 1m, prune: true)
-         └── Discovers and reconciles all application overlays (linkding, mealie)
-```
-
-### Self-Healing & Drift Detection
-- If any manifest in `./apps/staging` is modified, pushed, or reverted in Git, Flux reconciles the cluster state within **1 minute**.
-- If a resource in the cluster is manually altered or deleted with `kubectl`, Flux detects the drift and restores the declarative state defined in Git.
-- `prune: true` ensures that when an application or resource is removed from Git, Flux automatically garbage-collects the corresponding Kubernetes resource.
-
----
-
-## 🚀 Quickstart & Environment Setup
-
-### 1. Prerequisites
-- **Host Engine**: [Rancher Desktop](https://rancherdesktop.io/) running Kubernetes (k3s) with the `dockerd` (moby) runtime.
-- **Dev Workspace**: [DevPod](https://devpod.sh/) or VS Code Remote Containers.
-- **CLI Manager**: [Mise](https://mise.jdx.dev/) for managing local tool versions.
-
-### 2. Starting the Dev Environment
-Launch the workspace using DevPod, which automatically mounts the host Docker socket `/var/run/docker.sock` and installs required CLI utilities:
+[`mise.toml`](mise.toml) pins the full homelab CLI toolchain:
+`age`, `cloudflared`, `docker-cli`, `flux2`, `github-cli`, `helm`, `k9s`, `kubectl`, `kubectx`, `kubens`, `python`, `sops`, `talosctl`, and `uv`.
 
 ```bash
-# Launch DevPod container
-devpod up .
-```
-
-Or install the CLI toolchain directly on macOS/Linux using Mise:
-```bash
-# Installs kubectl, flux2, helm, kubens, kubectx, gh
+# Install all tools defined in mise.toml
 mise install
 ```
 
-### 3. Verify Cluster Connectivity
-Ensure your kubeconfig is pointing to the Rancher Desktop cluster:
+Or open the repository in a **DevContainer** ([`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json)), which ships Ubuntu 26.04 with `mise` pre-activated in `bash` and `zsh` and binds `/var/run/docker.sock`.
+
+### 2. Verify Cluster & Flux Status
+
 ```bash
 kubectl get nodes
-kubectl get pods -A
-```
-
-### 4. Verify Flux CD GitOps Sync
-Check the status of the Flux synchronization:
-```bash
-flux get kustomizations
 flux get sources git
-```
-
-You should see both `flux-system` and `apps` reporting `Ready: True`:
-```text
-NAME           REVISION          SUSPENDED  READY  MESSAGE
-apps           main@sha1:xxxxxx  False      True   Applied revision: main@sha1:xxxxxx
-flux-system    main@sha1:xxxxxx  False      True   Applied revision: main@sha1:xxxxxx
+flux get kustomizations
+flux get helmreleases -A
 ```
 
 ---
 
-## 🌐 Accessing the Applications
+## 🌐 Accessing Services
 
-Because the applications currently use `ClusterIP` services, use `kubectl port-forward` to access them locally on your browser:
+All application services currently expose `ClusterIP` endpoints. Use `kubectl port-forward` to access them locally:
 
-### Linkding (Bookmarks)
-Forward port `9090`:
 ```bash
+# Audiobookshelf -> http://localhost:3005
+kubectl port-forward -n audio-bookshelf svc/audio-bookshelf 3005:3005
+
+# Homarr -> http://localhost:7575
+kubectl port-forward -n homarr svc/homarr 7575:7575
+
+# Linkding -> http://localhost:9090
 kubectl port-forward -n linkding svc/linkding 9090:9090
-```
-Open **[http://localhost:9090](http://localhost:9090)** in your browser.
 
-> [!TIP]
-> **First-time Linkding Setup**: Create your initial superuser by running:
-> ```bash
-> kubectl exec -it -n linkding deploy/linkding -- python manage.py createsuperuser
-> ```
-
----
-
-### Mealie (Recipe Manager)
-Forward port `9000`:
-```bash
+# Mealie -> http://localhost:9000
 kubectl port-forward -n mealie svc/mealie 9000:9000
+
+# Wallabag -> http://localhost:7005
+kubectl port-forward -n wallabag svc/wallabag 7005:7005
+
+# Grafana (kube-prometheus-stack) -> http://localhost:3000
+kubectl port-forward -n monitoring svc/kube-prometheus-stack-grafana 3000:80
 ```
-Open **[http://localhost:9000](http://localhost:9000)** in your browser.
 
 ---
 
-## 🛠 Day-2 Operations & Flux CLI Cheatsheet
+## 🛠 Day-2 Operations
 
-### Check Status & Reconcile
 ```bash
-# View all Flux resources across the cluster
+# Inspect all Flux resources across namespaces
 flux get all -A
 
-# Force an immediate sync from Git
+# Force immediate Git fetch and reconciliation
 flux reconcile source git flux-system
-
-# Force immediate reconciliation of the application workloads
 flux reconcile kustomization apps --with-source
-```
+flux reconcile kustomization monitoring-controllers --with-source
 
-### Inspect Pods & Workloads
-```bash
-# View Linkding resources
-kubectl get svc,pvc,deployment,pods -n linkding
+# Validate Kustomize manifests locally before pushing
+kubectl kustomize apps/staging/homarr
+kubectl kustomize monitoring/controllers/staging
 
-# View Mealie resources
-kubectl get svc,pvc,deployment,pods -n mealie
-
-# Tail logs for Mealie
-kubectl logs -n mealie -l app=mealie -f
-
-# Tail logs for Linkding
-kubectl logs -n linkding -l app=linkding -f
-```
-
-### Inspect Storage & PVCs
-```bash
-# Check PVC bound status and allocated volume
-kubectl get pvc -n linkding
-kubectl get pvc -n mealie
+# Launch terminal UI for cluster inspection
+k9s
 ```
 
 ---
 
 ## ➕ Adding New Applications
 
-Adding a new application to this homelab follows a standard GitOps pattern:
-
-1. **Create the Base Directory**:
-   Create `apps/base/<app-name>/` containing:
-   - `namespace.yaml`
-   - `deployment.yaml`
-   - `service.yaml`
-   - `storage.yaml` (if persistent storage is required)
-   - `kustomization.yaml` (listing the above resources)
-
-2. **Create the Environment Overlay**:
-   Create `apps/staging/<app-name>/kustomization.yaml`:
-   ```yaml
-   apiVersion: kustomize.config.k8s.io/v1beta1
-   kind: Kustomization
-   resources:
-     - ../../base/<app-name>/
-   ```
-
-3. **Verify Locally with Kustomize**:
-   ```bash
-   kubectl kustomize apps/staging/<app-name>
-   ```
-
-4. **Commit & Push to Git**:
-   Push the changes to the `main` branch. Flux CD will detect the new directory in `./apps/staging` and automatically deploy the application.
+1. Create base manifests under `apps/base/<app-name>/` (`namespace.yaml`, `deployment.yaml`, `service.yaml`, optional `storage.yaml` / `configmap.yaml`, and `kustomization.yaml`).
+2. Create an overlay under `apps/staging/<app-name>/kustomization.yaml` referencing `../../base/<app-name>/` (plus any environment ConfigMaps or SOPS-encrypted Secrets).
+3. Validate rendering locally with `kubectl kustomize apps/staging/<app-name>`.
+4. Commit and push to `main` — Flux CD reconciles `./apps/staging` every minute.
 
 ---
 
-## 🔒 Workload Security Standards
+## 🗺 Roadmap
 
-All homelab workloads adhere to baseline container security best practices:
-
-- **Non-Root Execution**: Pods run under non-privileged service accounts (`runAsUser: 33`, `runAsGroup: 33`, `fsGroup: 33` for `www-data`).
-- **Privilege Escalation Blocked**: `allowPrivilegeEscalation: false` is enforced on all container specs.
-- **Namespace Isolation**: Each application lives in its own dedicated namespace (`mealie`, `linkding`) rather than polluting `default`.
-- **Persistent Volume Security**: PVCs request explicit storage sizing (`500Mi` - `1Gi`) using `ReadWriteOnce` access mode bound to `local-path`.
-
----
-
-## 🗺 Roadmap & Next Steps
-
-- [x] Initial repository structure and DevPod containerization
-- [x] Rancher Desktop (k3s) local Kubernetes cluster setup
-- [x] Bootstrap Flux CD v2 GitOps engine
-- [x] Deploy Linkding bookmark manager with persistent storage via Flux
-- [x] Deploy Mealie recipe manager with persistent storage via Flux
-- [ ] Configure Ingress controller (Traefik or Ingress-NGINX) with local domain routing (e.g. `*.homelab.local`)
-- [ ] Implement TLS certificate automation with `cert-manager`
-- [ ] Add encrypted secrets management (SOPS / Sealed Secrets)
-- [ ] Set up Prometheus & Grafana monitoring stack under `monitoring/`
-- [ ] Provision production cloud cluster (Azure AKS) via Terraform
+- [x] DevContainer + Mise reproducible CLI toolchain (`mise.toml`)
+- [x] Multi-cluster Flux CD v2 GitOps roots (`clusters/k3s`, `clusters/talos`)
+- [x] Deploy self-hosted apps (`Audio-bookshelf`, `homarr`, `linkding`, `mealie`, `wallabag`)
+- [x] SOPS + Age encrypted secrets management (`sops.yaml`, `sops-age` Flux decryption)
+- [x] Deploy `kube-prometheus-stack` monitoring via Flux HelmRelease
+- [ ] Expose workloads via Cloudflare Tunnels (`cloudflared`) or Ingress
+- [ ] Add custom Grafana dashboards and `PrometheusRule` alerts under `monitoring/configs/`
+- [ ] Configure persistent volume backup/restore strategy
