@@ -4,5 +4,4 @@ resources:
   - ../../base/homarr/
   - configmap.yaml
   - homarr-secret.enc.yaml
-#  - cloudflare.yaml
-#  - cloudflare-secret.yaml
+  - ingress,yaml

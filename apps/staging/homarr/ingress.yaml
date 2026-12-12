@@ -1,0 +1,14 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: homarr
+  namespace: homarr
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: Host(`homarr.k3s.alanvarghese.dev`) || Host(`homarr.talos.alanvarghese.dev`)
+      kind: Rule
+      services:
+        - name: homarr
+          port: 7575

@@ -1,0 +1,14 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: audio-bookshelf
+  namespace: audio-bookshelf
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: Host(`audio-bookshelf.k3s.alanvarghese.dev`) || Host(`audio-bookshelf.alanvarghese.dev`)
+      kind: Rule
+      services:
+        - name: audio-bookshelf
+          port: 3005

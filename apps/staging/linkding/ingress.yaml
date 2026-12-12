@@ -1,0 +1,14 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: linkding
+  namespace: linkding
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: Host(`linkding.k3s.alanvarghese.dev`) || Host(`linkding.talos.alanvarghese.dev`)
+      kind: Rule
+      services:
+        - name: linkding
+          port: 9090
