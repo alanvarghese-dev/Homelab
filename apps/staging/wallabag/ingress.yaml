@@ -1,14 +1,29 @@
-apiVersion: traefik.io/v1alpha1
-kind: IngressRoute
+apiVersion: networking.k8s.io/v1
+kind: Ingress
 metadata:
   name: wallabag
   namespace: wallabag
 spec:
-  entryPoints:
-    - web
-  routes:
-    - match: Host(`wallabag.alanvarghese.dev`) || Host(`wallabag.talos.alanvarghese.dev`)
-      kind: Rule
-      services:
-        - name: wallabag
-          port: 7005
+  ingressClassName: traefik
+  rules:
+    - host: wallabag.k3s.alanvarghese.dev
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: wallabag
+                port:
+                  number: 7005
+
+    - host: wallabag.talos.alanvarghese.dev
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: linkding
+                port:
+                  number: 7005

@@ -1,14 +1,29 @@
-apiVersion: traefik.io/v1alpha1
-kind: IngressRoute
+apiVersion: networking.k8s.io/v1
+kind: Ingress
 metadata:
   name: mealie
   namespace: mealie
 spec:
-  entryPoints:
-    - web
-  routes:
-    - match: Host(`mealie.alanvarghese.dev`) || Host(`mealie.talos.alanvarghese.dev`)
-      kind: Rule
-      services:
-        - name: mealie
-          port: 9000
+  ingressClassName: traefik
+  rules:
+    - host: mealie.k3s.alanvarghese.dev
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: mealie
+                port:
+                  number: 9000
+
+    - host: mealie.talos.alanvarghese.dev
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: mealie
+                port:
+                  number: 9000

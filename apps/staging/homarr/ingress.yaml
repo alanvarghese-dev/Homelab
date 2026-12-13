@@ -1,14 +1,29 @@
-apiVersion: traefik.io/v1alpha1
-kind: IngressRoute
+apiVersion: networking.k8s.io/v1
+kind: Ingress
 metadata:
   name: homarr
   namespace: homarr
 spec:
-  entryPoints:
-    - web
-  routes:
-    - match: Host(`homarr.k3s.alanvarghese.dev`) || Host(`homarr.talos.alanvarghese.dev`)
-      kind: Rule
-      services:
-        - name: homarr
-          port: 7575
+  ingressClassName: traefik
+  rules:
+    - host: homarr.k3s.alanvarghese.dev
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: homarr
+                port:
+                  number: 7575
+
+    - host: homarr.talos.alanvarghese.dev
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: homarr
+                port:
+                  number: 7575
