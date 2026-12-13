@@ -6,7 +6,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: wallabag.k3s.alanvarghese.dev
+    - host: wallabag-k3s.alanvarghese.dev
       http:
         paths:
           - path: /
@@ -17,7 +17,7 @@ spec:
                 port:
                   number: 7005
 
-    - host: wallabag.talos.alanvarghese.dev
+    - host: wallabag-talos.alanvarghese.dev
       http:
         paths:
           - path: /

@@ -6,7 +6,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: audio.k3s.alanvarghese.dev
+    - host: audio-k3s.alanvarghese.dev
       http:
         paths:
           - path: /
@@ -17,7 +17,7 @@ spec:
                 port:
                   number: 3005
 
-    - host: audio.talos.alanvarghese.dev
+    - host: audio-talos.alanvarghese.dev
       http:
         paths:
           - path: /

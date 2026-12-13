@@ -6,7 +6,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: homarr.k3s.alanvarghese.dev
+    - host: homarr-k3s.alanvarghese.dev
       http:
         paths:
           - path: /
@@ -17,7 +17,7 @@ spec:
                 port:
                   number: 7575
 
-    - host: homarr.talos.alanvarghese.dev
+    - host: homarr-talos.alanvarghese.dev
       http:
         paths:
           - path: /

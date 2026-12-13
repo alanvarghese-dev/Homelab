@@ -6,7 +6,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: linkding.k3s.alanvarghese.dev
+    - host: linkding-k3s.alanvarghese.dev
       http:
         paths:
           - path: /
@@ -17,7 +17,7 @@ spec:
                 port:
                   number: 9090
 
-    - host: linkding.talos.alanvarghese.dev
+    - host: linkding-talos.alanvarghese.dev
       http:
         paths:
           - path: /
