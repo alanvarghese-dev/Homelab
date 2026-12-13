@@ -4,4 +4,4 @@ resources:
   - ./flux-system
   - apps.yaml
   - monitoring.yaml
-  - ./cloudflared
+  - infrastructure.yaml
