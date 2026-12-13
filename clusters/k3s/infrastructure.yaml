@@ -12,7 +12,7 @@ spec:
   sourceRef:
     kind: GitRepository
     name: flux-system
-  path: ./infrastructure/controllers
+  path: ./infrastructure/controllers/k3s
   prune: true
 
 ---
@@ -30,7 +30,7 @@ spec:
   sourceRef:
     kind: GitRepository
     name: flux-system
-  path: ./infrastructure/configs
+  path: ./infrastructure/configs/k3s
   prune: true
 
 ---
@@ -48,5 +48,9 @@ spec:
   sourceRef:
     kind: GitRepository
     name: flux-system
-  path: ./infrastructure/networking
+  path: ./infrastructure/networking/cloudflared/k3s
   prune: true
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
