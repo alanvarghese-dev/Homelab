@@ -12,6 +12,7 @@
 | **Container Image** | `docker.io/wallabag/wallabag:latest` |
 | **Service Port** | `7005` → `80` (Container Port `7005`, Target Port `80`) |
 | **Service Type** | `ClusterIP` |
+| **Ingress Hosts** | `wallabag-k3s.alanvarghese.dev`, `wallabag-talos.alanvarghese.dev` (`traefik`) |
 | **Replicas** | `1` |
 | **Persistent Storage** | None configured in base manifests |
 | **Privilege Escalation** | `false` |
@@ -29,12 +30,21 @@
 - **[`kustomization.yaml`](kustomization.yaml)**: Aggregates the base manifests for Kustomize.
 
 ### Staging Overlay (`apps/staging/wallabag/`)
-- **[`kustomization.yaml`](../../staging/wallabag/kustomization.yaml)**: References `../../base/wallabag/`.
+- **[`kustomization.yaml`](../../staging/wallabag/kustomization.yaml)**: References `../../base/wallabag/` and includes `ingress.yaml`.
+- **[`ingress.yaml`](../../staging/wallabag/ingress.yaml)**: Configures Traefik `Ingress` rules for `wallabag-k3s.alanvarghese.dev` and `wallabag-talos.alanvarghese.dev` on port `7005`.
+
+> [!NOTE]
+> In [`apps/staging/wallabag/ingress.yaml`](../../staging/wallabag/ingress.yaml), the `wallabag-talos.alanvarghese.dev` rule currently specifies backend service `linkding` instead of `wallabag`.
 
 ---
 
 ## 🚀 Access
 
+### Via Ingress (Cloudflare Tunnel + Traefik)
+- **k3s**: `https://wallabag-k3s.alanvarghese.dev`
+- **Talos**: `https://wallabag-talos.alanvarghese.dev`
+
+### Via Port-Forward
 Port-forward the `wallabag` service to your local machine:
 
 ```bash
@@ -54,6 +64,9 @@ Open **[http://localhost:7005](http://localhost:7005)** in your browser.
 # Check pod status and logs
 kubectl get pods -n wallabag
 kubectl logs -n wallabag -l app=wallabag -f
+
+# Check ingress
+kubectl get ingress -n wallabag
 
 # Restart Deployment
 kubectl rollout restart deployment wallabag -n wallabag

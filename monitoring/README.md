@@ -19,28 +19,30 @@ monitoring/
 │   └── staging/
 │       ├── kustomization.yaml                 # Targets kube-prometheus-stack overlay
 │       └── kube-prometheus-stack/
+│           ├── ingress.yaml                   # Traefik Ingress for Grafana (k3s & talos hosts)
 │           └── kustomization.yaml             # References ../../base/kube-prometheus-stack/
-└── configs/                                   # Custom dashboards, alerts, and scrapes
+└── configs/                                   # Reserved for custom dashboards, alerts, and scrapes
     ├── base/                                  # Reserved for base monitoring configs
-    └── staging/                               # Synced by Flux Kustomization 'monitoring-configs'
+    └── staging/                               # Reserved for staging monitoring configs
 ```
 
 ---
 
 ## 🔄 Flux CD Reconciliation
 
-Both [`clusters/k3s/monitoring.yaml`](../clusters/k3s/monitoring.yaml) and [`clusters/talos/monitoring.yaml`](../clusters/talos/monitoring.yaml) define two Flux `Kustomization` resources:
+Both [`clusters/k3s/monitoring.yaml`](../clusters/k3s/monitoring.yaml) and [`clusters/talos/monitoring.yaml`](../clusters/talos/monitoring.yaml) define the `monitoring-controllers` Flux `Kustomization`:
 
-1. **`monitoring-controllers`**: Reconciles `./monitoring/controllers/staging` every `1m` (`prune: true`), deploying the `kube-prometheus-stack` `HelmRepository` and `HelmRelease`.
-2. **`monitoring-configs`**: Reconciles `./monitoring/configs/staging` every `1m` (`prune: true`) for custom `PrometheusRule`, `ServiceMonitor`, and dashboard ConfigMap resources.
+- **`monitoring-controllers`**: Reconciles `./monitoring/controllers/staging` every `1m` (`prune: true`), deploying the `kube-prometheus-stack` `HelmRepository` and `HelmRelease`.
+- **`configs/`**: Reserved for future `PrometheusRule`, `ServiceMonitor`, and dashboard ConfigMap resources once wired into `monitoring.yaml`.
 
 ---
 
 ## ⚙️ `kube-prometheus-stack` Configuration
 
-Defined in [`controllers/base/kube-prometheus-stack/release.yaml`](controllers/base/kube-prometheus-stack/release.yaml):
-- **Chart**: `kube-prometheus-stack` version `95.0` from `https://prometheus-community.github.io/helm-charts`
-- **Reconciliation Interval**: `30m` (chart fetch interval `12h`)
+Defined in [`controllers/base/kube-prometheus-stack/release.yaml`](controllers/base/kube-prometheus-stack/release.yaml) and [`repository.yaml`](controllers/base/kube-prometheus-stack/repository.yaml):
+- **HelmRepository**: `https://prometheus-community.github.io/helm-charts` (`24h` sync interval)
+- **Chart**: `kube-prometheus-stack` version `95.0` (chart fetch interval `12h`)
+- **Reconciliation Interval**: `30m`
 - **CRDs**: `install.crds: Create`, `upgrade.crds: CreateReplace`
 - **Drift Detection**: Enabled (ignoring `/metadata/annotations/prometheus-operator-validated` on `PrometheusRule` resources)
 - **Grafana**: Admin credentials configured under `spec.values.grafana`
@@ -48,6 +50,17 @@ Defined in [`controllers/base/kube-prometheus-stack/release.yaml`](controllers/b
 ---
 
 ## 🌐 Accessing Grafana & Prometheus
+
+### 1. Grafana Ingress (Staged)
+
+[`controllers/staging/kube-prometheus-stack/ingress.yaml`](controllers/staging/kube-prometheus-stack/ingress.yaml) defines a `traefik` Ingress for `kube-prometheus-stack-grafana` (port `80`):
+- `https://grafana-k3s.alanvarghese.dev`
+- `https://grafana-talos.alanvarghese.dev`
+
+> [!NOTE]
+> [`controllers/staging/kube-prometheus-stack/kustomization.yaml`](controllers/staging/kube-prometheus-stack/kustomization.yaml) currently includes `../../base/kube-prometheus-stack/` only; add `ingress.yaml` to its `resources` list to apply the Grafana Ingress via Flux.
+
+### 2. Local Port-Forwarding
 
 Use `kubectl port-forward` to access the monitoring UIs locally:
 
@@ -71,8 +84,8 @@ kubectl port-forward -n monitoring svc/kube-prometheus-stack-alertmanager 9093:9
 flux get helmreleases -n monitoring
 flux get sources helm -n monitoring
 
-# Check monitoring pods
-kubectl get pods -n monitoring
+# Check monitoring pods and ingresses
+kubectl get pods,ingress -n monitoring
 
 # Validate Kustomize manifests locally
 kubectl kustomize monitoring/controllers/staging

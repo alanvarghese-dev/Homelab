@@ -11,7 +11,6 @@ apps/
 ├── README.md                                  # This documentation guide
 ├── base/                                      # Reusable, environment-agnostic application definitions
 │   ├── Audio-bookshelf/                       # Audiobookshelf server base
-│   │   ├── configmap.yaml                     # Sets PORT=3005
 │   │   ├── deployment.yaml                    # Deployment (1 replica, ghcr.io/advplyr/audiobookshelf:latest)
 │   │   ├── kustomization.yaml
 │   │   ├── namespace.yaml                     # 'audio-bookshelf' namespace
@@ -47,17 +46,23 @@ apps/
 │       └── README.md
 └── staging/                                   # Staging overlays applied by k3s and talos clusters
     ├── Audio-bookshelf/
+    │   ├── configmap.yaml                     # Sets PORT=3005
+    │   ├── ingress.yaml                       # Traefik Ingress (audio-k3s / audio-talos)
     │   └── kustomization.yaml
     ├── homarr/
     │   ├── configmap.yaml                     # TZ, DEFAULT_COLOR_SCHEME, DISABLE_ANALYTICS
     │   ├── homarr-secret.enc.yaml             # SOPS-encrypted SECRET_ENCRYPTION_KEY
+    │   ├── ingress.yaml                       # Traefik Ingress (homarr-k3s / homarr-talos)
     │   └── kustomization.yaml
     ├── linkding/
+    │   ├── ingress.yaml                       # Traefik Ingress (linkding-k3s / linkding-talos)
     │   ├── kustomization.yaml
     │   └── linkding-container-env-secret.yaml # SOPS-encrypted LD_SUPERUSER_* env vars
     ├── mealie/
+    │   ├── ingress.yaml                       # Traefik Ingress (mealie-k3s / mealie-talos)
     │   └── kustomization.yaml
     └── wallabag/
+        ├── ingress.yaml                       # Traefik Ingress (wallabag-k3s / wallabag-talos)
         └── kustomization.yaml
 ```
 
@@ -65,19 +70,19 @@ apps/
 
 ## 📦 Application Catalog
 
-| Application | Namespace | Base Path | Staging Path | Image | Replicas | Service Port | Persistent Storage |
-| :--- | :--- | :--- | :--- | :--- | :---: | :---: | :--- |
-| **[Audiobookshelf](base/Audio-bookshelf/README.md)** | `audio-bookshelf` | `apps/base/Audio-bookshelf` | `apps/staging/Audio-bookshelf` | `ghcr.io/advplyr/audiobookshelf:latest` | `1` | `3005` | `3 × 1Gi` |
-| **[Homarr](base/homarr/README.md)** | `homarr` | `apps/base/homarr` | `apps/staging/homarr` | `ghcr.io/homarr-labs/homarr:latest` | `1` | `7575` | `3 × 1Gi` |
-| **[Linkding](base/linkding/README.md)** | `linkding` | `apps/base/linkding` | `apps/staging/linkding` | `sissbruecker/linkding:1.31.0` | `1` | `9090` | `1Gi` |
-| **[Mealie](base/mealie/README.md)** | `mealie` | `apps/base/mealie` | `apps/staging/mealie` | `ghcr.io/mealie-recipes/mealie:v1.3.0` | `1` | `9000` | `500Mi` |
-| **[Wallabag](base/wallabag/README.md)** | `wallabag` | `apps/base/wallabag` | `apps/staging/wallabag` | `docker.io/wallabag/wallabag:latest` | `1` | `7005` → `80` | None configured |
+| Application | Namespace | Image | Port | Ingress Hosts (`*.alanvarghese.dev`) | Persistent Storage |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| **[Audiobookshelf](base/Audio-bookshelf/README.md)** | `audio-bookshelf` | `ghcr.io/advplyr/audiobookshelf:latest` | `3005` | `audio-k3s`, `audio-talos` | `3 × 1Gi` |
+| **[Homarr](base/homarr/README.md)** | `homarr` | `ghcr.io/homarr-labs/homarr:latest` | `7575` | `homarr-k3s`, `homarr-talos` | `3 × 1Gi` |
+| **[Linkding](base/linkding/README.md)** | `linkding` | `sissbruecker/linkding:1.31.0` | `9090` | `linkding-k3s`, `linkding-talos` | `1Gi` |
+| **[Mealie](base/mealie/README.md)** | `mealie` | `ghcr.io/mealie-recipes/mealie:v1.3.0` | `9000` | `mealie-k3s`, `mealie-talos` | `500Mi` |
+| **[Wallabag](base/wallabag/README.md)** | `wallabag` | `docker.io/wallabag/wallabag:latest` | `7005` → `80` | `wallabag-k3s`, `wallabag-talos` | None configured |
 
 ---
 
 ## 🔄 How Flux CD Reconciles Applications
 
-Both [`clusters/k3s/apps.yaml`](../clusters/k3s/apps.yaml) and [`clusters/talos/apps.yaml`](../clusters/talos/apps.yaml) register a Flux `Kustomization` resource configured as follows:
+Both [`clusters/k3s/apps.yaml`](../clusters/k3s/apps.yaml) and [`clusters/talos/apps.yaml`](../clusters/talos/apps.yaml) register a Flux `Kustomization` resource configured as follows (with `talos` additionally declaring `dependsOn: [infrastructure-controllers]`):
 
 ```yaml
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -113,7 +118,6 @@ Create `apps/base/<app-name>/` with:
 - `deployment.yaml`
 - `service.yaml`
 - `storage.yaml` *(if persistent storage is needed)*
-- `configmap.yaml` *(optional)*
 - `kustomization.yaml`
 - `README.md`
 
@@ -125,7 +129,10 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../base/<app-name>/
+  - ingress.yaml
 ```
+
+Add an `ingress.yaml` (`ingressClassName: traefik`) with `<app>-k3s.alanvarghese.dev` and `<app>-talos.alanvarghese.dev` host rules if the app should be exposed externally via Cloudflare Tunnel.
 
 If the application needs secrets, encrypt a Kubernetes `Secret` manifest with SOPS using [`sops.yaml`](../sops.yaml):
 

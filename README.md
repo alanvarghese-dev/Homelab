@@ -4,11 +4,13 @@
 [![Flux CD](https://img.shields.io/badge/GitOps-Flux_CD_v2-5B52FF?style=flat&logo=flux&logoColor=white)](https://fluxcd.io/)
 [![Kustomize](https://img.shields.io/badge/Manifests-Kustomize-326CE5?style=flat&logo=kubernetes&logoColor=white)](https://kustomize.io/)
 [![Helm](https://img.shields.io/badge/Charts-Helm-0F1689?style=flat&logo=helm&logoColor=white)](https://helm.sh/)
+[![Traefik](https://img.shields.io/badge/Ingress-Traefik-24A1C1?style=flat&logo=traefikproxy&logoColor=white)](https://traefik.io/)
+[![Cloudflare](https://img.shields.io/badge/Tunnel-cloudflared-F38020?style=flat&logo=cloudflare&logoColor=white)](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)
 [![SOPS](https://img.shields.io/badge/Secrets-SOPS_%2B_Age-35495E?style=flat)](https://getsops.io/)
 [![Prometheus](https://img.shields.io/badge/Monitoring-kube--prometheus--stack-E6522C?style=flat&logo=prometheus&logoColor=white)](https://github.com/prometheus-community/helm-charts)
 [![Mise](https://img.shields.io/badge/Toolchain-Mise-FFA000?style=flat)](https://mise.jdx.dev/)
 
-A declarative, GitOps-driven Kubernetes homelab managed with **Flux CD v2**, **Kustomize**, **Helm**, and **SOPS + Age**. Designed to run consistently across **k3s** and **Talos Linux** clusters with reproducible tooling via **DevContainer** and **Mise**.
+A declarative, GitOps-driven Kubernetes homelab managed with **Flux CD v2**, **Kustomize**, **Helm**, **Traefik**, **Cloudflare Tunnels**, and **SOPS + Age**. Designed to run consistently across **k3s** and **Talos Linux** clusters with reproducible tooling via **DevContainer** and **Mise**.
 
 ---
 
@@ -16,6 +18,7 @@ A declarative, GitOps-driven Kubernetes homelab managed with **Flux CD v2**, **K
 
 - [Architecture Overview](#-architecture-overview)
 - [Clusters](#-clusters)
+- [Infrastructure & Ingress](#-infrastructure--ingress)
 - [Deployed Applications](#-deployed-applications)
 - [Monitoring Stack](#-monitoring-stack)
 - [Secrets Management (SOPS + Age)](#-secrets-management-sops--age)
@@ -36,21 +39,25 @@ flowchart TD
         Repo["alanvarghese-dev/homelab"]
         ClusterK3s["clusters/k3s/"]
         ClusterTalos["clusters/talos/"]
+        InfraNet["infrastructure/networking/cloudflared/"]
+        InfraCtrl["infrastructure/controllers/staging/"]
         AppsStaging["apps/staging/"]
         MonControllers["monitoring/controllers/staging/"]
-        MonConfigs["monitoring/configs/staging/"]
     end
 
     subgraph Flux ["Flux CD v2 (flux-system namespace)"]
         SC["source-controller<br/>(GitRepository: flux-system, 1m)"]
-        KC["kustomize-controller<br/>(flux-system, 10m)"]
+        KC["kustomize-controller<br/>(flux-system, 10m, SOPS/Age)"]
+        KCInfraCtrl["Kustomization: infrastructure-controllers<br/>(Talos only, 1m, prune: true)"]
+        KCInfraNet["Kustomization: infrastructure-networking<br/>(1m, prune: true, SOPS/Age)"]
         KCApps["Kustomization: apps<br/>(1m, prune: true, SOPS/Age)"]
         KCMonCtrl["Kustomization: monitoring-controllers<br/>(1m, prune: true)"]
-        KCMonCfg["Kustomization: monitoring-configs<br/>(1m, prune: true)"]
-        HC["helm-controller<br/>(HelmRelease: kube-prometheus-stack)"]
+        HC["helm-controller<br/>(Traefik & kube-prometheus-stack)"]
     end
 
     subgraph Workloads ["Cluster Workloads"]
+        CF["cloudflared<br/>(cloudflared namespace, 2 replicas)"]
+        Traefik["Traefik Ingress Controller<br/>(*.alanvarghese.dev)"]
         Apps["Applications<br/>audio-bookshelf | homarr | linkding | mealie | wallabag"]
         Mon["Monitoring<br/>monitoring namespace (Prometheus, Grafana, Alertmanager)"]
     end
@@ -59,41 +66,56 @@ flowchart TD
     SC --> KC
     KC --> ClusterK3s
     KC --> ClusterTalos
+    KC --> KCInfraCtrl
+    KC --> KCInfraNet
     KC --> KCApps
     KC --> KCMonCtrl
-    KC --> KCMonCfg
+    KCInfraCtrl -->|Talos| HC --> Traefik
+    KCInfraNet -->|Decrypted via sops-age| CF
     KCApps -->|Decrypted via sops-age| Apps
     KCMonCtrl --> HC --> Mon
-    KCMonCfg --> Mon
+    CF --> Traefik --> Apps
 ```
 
-Both active cluster roots ([`clusters/k3s/`](clusters/k3s/) and [`clusters/talos/`](clusters/talos/)) reconcile the shared application overlays (`./apps/staging`) and monitoring stack (`./monitoring/controllers/staging` and `./monitoring/configs/staging`) with automatic pruning (`prune: true`).
+Both active cluster roots ([`clusters/k3s/`](clusters/k3s/) and [`clusters/talos/`](clusters/talos/)) reconcile the shared application overlays (`./apps/staging`), monitoring controllers (`./monitoring/controllers/staging`), and cluster-specific Cloudflare Tunnel overlays (`./infrastructure/networking/cloudflared/<cluster>`), with automatic pruning (`prune: true`). Talos additionally reconciles `./infrastructure/controllers/staging` for Traefik, and `apps` depends on `infrastructure-controllers`.
 
 ---
 
 ## ☸️ Clusters
 
-| Cluster Root | Target Runtime | Sync Path | Apps Overlay | Monitoring | Status |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **[k3s](clusters/k3s/)** | k3s | `./clusters/k3s` | `./apps/staging` | `./monitoring/*/staging` | Active |
-| **[Talos](clusters/talos/)** | Talos Linux | `./clusters/talos` | `./apps/staging` | `./monitoring/*/staging` | Active |
-| **[Rancher](clusters/rancher/)** | Rancher | — | — | — | Reserved |
+| Cluster Root | Target Runtime | Sync Path | Infrastructure | Apps Overlay | Monitoring | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **[k3s](clusters/k3s/)** | k3s | `./clusters/k3s` | `cloudflared/k3s` | `./apps/staging` | `./monitoring/controllers/staging` | Active |
+| **[Talos](clusters/talos/)** | Talos Linux | `./clusters/talos` | `controllers/staging` + `cloudflared/talos` | `./apps/staging` | `./monitoring/controllers/staging` | Active |
+| **[Rancher](clusters/rancher/)** | Rancher | — | — | — | — | Reserved |
 
 See the [Clusters Guide](clusters/README.md) for Flux sync hierarchy, bootstrap commands, and operations.
 
 ---
 
+## 🌐 Infrastructure & Ingress
+
+Cluster networking and ingress controllers are managed under [`infrastructure/`](infrastructure/):
+
+- **Cloudflare Tunnel (`infrastructure/networking/cloudflared/`)**: Runs 2 replicas of `cloudflare/cloudflared:latest` in the `cloudflared` namespace per cluster (`k3s-tunnel` and `talos-tunnel`), routing wildcard `*.alanvarghese.dev` traffic to `http://traefik.kube-system.svc.cluster.local:80` using SOPS-encrypted `tunnel-credentials` secrets.
+- **Ingress Controller (`infrastructure/controllers/`)**: Defines the `traefik` HelmRepository and `HelmRelease` (`traefik` chart `v43.3.0` targeting the `traefik` namespace with a `ClusterIP` service) for clusters that do not ship a built-in ingress controller (such as Talos).
+- **Cluster Configs (`infrastructure/config/`)**: Reserved (`base/`, `k3s/`, `talos/`) for shared cluster-wide infrastructure configuration.
+
+See the [Infrastructure Guide](infrastructure/README.md) for full details.
+
+---
+
 ## 📦 Deployed Applications
 
-All applications are defined using Kustomize bases under [`apps/base/`](apps/base/) and deployed via [`apps/staging/`](apps/staging/):
+All applications are defined using Kustomize bases under [`apps/base/`](apps/base/) and deployed with `traefik` Ingresses via [`apps/staging/`](apps/staging/):
 
-| Application | Namespace | Image | Replicas | Service Port | Persistent Storage | Docs |
-| :--- | :--- | :--- | :---: | :---: | :--- | :--- |
-| **Audiobookshelf** | `audio-bookshelf` | `ghcr.io/advplyr/audiobookshelf:latest` | `1` | `3005/TCP` | `3 × 1Gi` (`/config`, `/metadata`, `/audiobooks`) | [Guide](apps/base/Audio-bookshelf/README.md) |
-| **Homarr** | `homarr` | `ghcr.io/homarr-labs/homarr:latest` | `1` | `7575/TCP` | `3 × 1Gi` (`/app/data/configs`, `/app/database`, `/app/public/icons`) | [Guide](apps/base/homarr/README.md) |
-| **Linkding** | `linkding` | `sissbruecker/linkding:1.31.0` | `1` | `9090/TCP` | `1Gi` (`/etc/linkding/data`) | [Guide](apps/base/linkding/README.md) |
-| **Mealie** | `mealie` | `ghcr.io/mealie-recipes/mealie:v1.3.0` | `1` | `9000/TCP` | `500Mi` (`/app/data`) | [Guide](apps/base/mealie/README.md) |
-| **Wallabag** | `wallabag` | `docker.io/wallabag/wallabag:latest` | `1` | `7005/TCP` → `80` | None configured | [Guide](apps/base/wallabag/README.md) |
+| Application | Namespace | Image | Port | Ingress Hosts (`*.alanvarghese.dev`) | Persistent Storage | Docs |
+| :--- | :--- | :--- | :---: | :--- | :--- | :--- |
+| **Audiobookshelf** | `audio-bookshelf` | `ghcr.io/advplyr/audiobookshelf:latest` | `3005/TCP` | `audio-k3s`, `audio-talos` | `3 × 1Gi` (`/config`, `/metadata`, `/audiobooks`) | [Guide](apps/base/Audio-bookshelf/README.md) |
+| **Homarr** | `homarr` | `ghcr.io/homarr-labs/homarr:latest` | `7575/TCP` | `homarr-k3s`, `homarr-talos` | `3 × 1Gi` (`/app/data/configs`, `/app/database`, `/app/public/icons`) | [Guide](apps/base/homarr/README.md) |
+| **Linkding** | `linkding` | `sissbruecker/linkding:1.31.0` | `9090/TCP` | `linkding-k3s`, `linkding-talos` | `1Gi` (`/etc/linkding/data`) | [Guide](apps/base/linkding/README.md) |
+| **Mealie** | `mealie` | `ghcr.io/mealie-recipes/mealie:v1.3.0` | `9000/TCP` | `mealie-k3s`, `mealie-talos` | `500Mi` (`/app/data`) | [Guide](apps/base/mealie/README.md) |
+| **Wallabag** | `wallabag` | `docker.io/wallabag/wallabag:latest` | `7005/TCP` → `80` | `wallabag-k3s`, `wallabag-talos` | None configured | [Guide](apps/base/wallabag/README.md) |
 
 See the [Applications Guide](apps/README.md) for conventions, Kustomize overlay structure, and onboarding steps.
 
@@ -104,6 +126,7 @@ See the [Applications Guide](apps/README.md) for conventions, Kustomize overlay 
 Cluster observability is deployed in the `monitoring` namespace via Flux `HelmRelease` using **`kube-prometheus-stack`** (chart version `95.0` from `prometheus-community`):
 
 - **Controllers**: [`monitoring/controllers/base/kube-prometheus-stack/`](monitoring/controllers/base/kube-prometheus-stack/) & [`monitoring/controllers/staging/`](monitoring/controllers/staging/)
+- **Grafana Ingress**: [`monitoring/controllers/staging/kube-prometheus-stack/ingress.yaml`](monitoring/controllers/staging/kube-prometheus-stack/ingress.yaml) defines rules for `grafana-k3s.alanvarghese.dev` and `grafana-talos.alanvarghese.dev`.
 - **Configs**: [`monitoring/configs/base/`](monitoring/configs/base/) & [`monitoring/configs/staging/`](monitoring/configs/staging/) *(reserved for custom dashboards, `PrometheusRule` alerts, and scrape configs)*
 - **Features**: Automated CRD install/upgrade (`CreateReplace`) and drift detection enabled.
 
@@ -116,10 +139,12 @@ See the [Monitoring Guide](monitoring/README.md) for full details.
 Secrets are stored encrypted in Git using **Mozilla SOPS** and **Age** public-key encryption:
 
 - **SOPS Rules**: Configured in [`sops.yaml`](sops.yaml) to encrypt only `data` and `stringData` fields (`encrypted_regex: ^(data|stringData)$`) for `.yaml` files.
-- **Flux Decryption**: Both `apps` Kustomizations ([`clusters/k3s/apps.yaml`](clusters/k3s/apps.yaml) and [`clusters/talos/apps.yaml`](clusters/talos/apps.yaml)) configure `spec.decryption` with `provider: sops` and `secretRef: { name: sops-age }`.
+- **Flux Decryption**: The root `flux-system` Kustomizations, `apps` Kustomizations, and `infrastructure` networking Kustomizations configure `spec.decryption` with `provider: sops` and `secretRef: { name: sops-age }`.
 - **Encrypted Secrets in Repo**:
   - [`apps/staging/homarr/homarr-secret.enc.yaml`](apps/staging/homarr/homarr-secret.enc.yaml) (`SECRET_ENCRYPTION_KEY`)
   - [`apps/staging/linkding/linkding-container-env-secret.yaml`](apps/staging/linkding/linkding-container-env-secret.yaml) (`LD_SUPERUSER_NAME`, `LD_SUPERUSER_PASSWORD`)
+  - [`infrastructure/networking/cloudflared/k3s/cloudflare-secret.yaml`](infrastructure/networking/cloudflared/k3s/cloudflare-secret.yaml) (`tunnel-credentials` for `k3s-tunnel`)
+  - [`infrastructure/networking/cloudflared/talos/cloudflare-secret.yaml`](infrastructure/networking/cloudflared/talos/cloudflare-secret.yaml) (`tunnel-credentials` for `talos-tunnel`)
 
 > [!IMPORTANT]
 > Local private keys (`age.agekey`), `.env`, and cluster kubeconfigs (`rancher-kubeconfig`, `devpod-kubeconfig`, `rancher-ca.crt`) are excluded via [`.gitignore`](.gitignore) and must **never** be committed to Git.
@@ -155,7 +180,7 @@ sops --config sops.yaml --encrypt --in-place path/to/secret.yaml
 │   │   ├── linkding/                          # Linkding base manifests & README
 │   │   ├── mealie/                            # Mealie base manifests & README
 │   │   └── wallabag/                          # Wallabag base manifests & README
-│   └── staging/                               # Staging overlays & SOPS-encrypted secrets
+│   └── staging/                               # Staging overlays, Ingresses & SOPS-encrypted secrets
 │       ├── Audio-bookshelf/
 │       ├── homarr/
 │       ├── linkding/
@@ -166,9 +191,20 @@ sops --config sops.yaml --encrypt --in-place path/to/secret.yaml
 │   ├── k3s/                                   # k3s cluster sync & Flux components
 │   ├── talos/                                 # Talos Linux cluster sync & Flux components
 │   └── rancher/                               # Reserved Rancher cluster directory
+├── infrastructure/                            # Cluster infrastructure, controllers & networking
+│   ├── README.md
+│   ├── config/                                # Reserved cluster-wide configuration (base, k3s, talos)
+│   ├── controllers/                           # HelmRepository & HelmRelease for Traefik
+│   │   ├── base/traefik/
+│   │   └── staging/traefik/
+│   └── networking/
+│       └── cloudflared/                       # Cloudflare Tunnel deployment & cluster overlays
+│           ├── base/
+│           ├── k3s/
+│           └── talos/
 ├── monitoring/                                # Observability stack
 │   ├── README.md
-│   ├── configs/                               # Custom dashboards, alerts, and scrape configs
+│   ├── configs/                               # Reserved for custom dashboards, alerts, and scrapes
 │   │   ├── base/
 │   │   └── staging/
 │   └── controllers/                           # HelmRepository & HelmRelease for kube-prometheus-stack
@@ -210,7 +246,22 @@ flux get helmreleases -A
 
 ## 🌐 Accessing Services
 
-All application services currently expose `ClusterIP` endpoints. Use `kubectl port-forward` to access them locally:
+### 1. Via Cloudflare Tunnel + Traefik Ingress
+
+Application overlays configure `traefik` `Ingress` resources routed through Cloudflare Tunnel (`*.alanvarghese.dev`):
+
+| Service | k3s URL | Talos URL |
+| :--- | :--- | :--- |
+| **Audiobookshelf** | `https://audio-k3s.alanvarghese.dev` | `https://audio-talos.alanvarghese.dev` |
+| **Homarr** | `https://homarr-k3s.alanvarghese.dev` | `https://homarr-talos.alanvarghese.dev` |
+| **Linkding** | `https://linkding-k3s.alanvarghese.dev` | `https://linkding-talos.alanvarghese.dev` |
+| **Mealie** | `https://mealie-k3s.alanvarghese.dev` | `https://mealie-talos.alanvarghese.dev` |
+| **Wallabag** | `https://wallabag-k3s.alanvarghese.dev` | `https://wallabag-talos.alanvarghese.dev` |
+| **Grafana** *(manifest staged)* | `https://grafana-k3s.alanvarghese.dev` | `https://grafana-talos.alanvarghese.dev` |
+
+### 2. Via Local Port-Forwarding
+
+All application services expose `ClusterIP` endpoints and can also be accessed directly via `kubectl port-forward`:
 
 ```bash
 # Audiobookshelf -> http://localhost:3005
@@ -247,6 +298,7 @@ flux reconcile kustomization monitoring-controllers --with-source
 
 # Validate Kustomize manifests locally before pushing
 kubectl kustomize apps/staging/homarr
+kubectl kustomize infrastructure/networking/cloudflared/k3s
 kubectl kustomize monitoring/controllers/staging
 
 # Launch terminal UI for cluster inspection
@@ -258,7 +310,7 @@ k9s
 ## ➕ Adding New Applications
 
 1. Create base manifests under `apps/base/<app-name>/` (`namespace.yaml`, `deployment.yaml`, `service.yaml`, optional `storage.yaml` / `configmap.yaml`, and `kustomization.yaml`).
-2. Create an overlay under `apps/staging/<app-name>/kustomization.yaml` referencing `../../base/<app-name>/` (plus any environment ConfigMaps or SOPS-encrypted Secrets).
+2. Create an overlay under `apps/staging/<app-name>/kustomization.yaml` referencing `../../base/<app-name>/` (plus `ingress.yaml` and any environment ConfigMaps or SOPS-encrypted Secrets).
 3. Validate rendering locally with `kubectl kustomize apps/staging/<app-name>`.
 4. Commit and push to `main` — Flux CD reconciles `./apps/staging` every minute.
 
@@ -271,6 +323,6 @@ k9s
 - [x] Deploy self-hosted apps (`Audio-bookshelf`, `homarr`, `linkding`, `mealie`, `wallabag`)
 - [x] SOPS + Age encrypted secrets management (`sops.yaml`, `sops-age` Flux decryption)
 - [x] Deploy `kube-prometheus-stack` monitoring via Flux HelmRelease
-- [ ] Expose workloads via Cloudflare Tunnels (`cloudflared`) or Ingress
+- [x] Expose workloads via Cloudflare Tunnels (`cloudflared`) and Traefik Ingresses
 - [ ] Add custom Grafana dashboards and `PrometheusRule` alerts under `monitoring/configs/`
 - [ ] Configure persistent volume backup/restore strategy

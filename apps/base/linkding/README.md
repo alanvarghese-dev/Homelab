@@ -12,6 +12,7 @@
 | **Container Image** | `sissbruecker/linkding:1.31.0` |
 | **Internal Port** | `9090` |
 | **Service Type** | `ClusterIP` |
+| **Ingress Hosts** | `linkding-k3s.alanvarghese.dev`, `linkding-talos.alanvarghese.dev` (`traefik`) |
 | **Replicas** | `1` |
 | **Persistent Storage** | `1Gi` (`linkding-data-pvc`) |
 | **Data Mount Path** | `/etc/linkding/data` |
@@ -36,15 +37,20 @@
 - **[`kustomization.yaml`](kustomization.yaml)**: Groups the base manifests for Kustomize composition.
 
 ### Staging Overlay (`apps/staging/linkding/`)
-- **[`kustomization.yaml`](../../staging/linkding/kustomization.yaml)**: References `../../base/linkding/` and includes the encrypted environment secret.
+- **[`kustomization.yaml`](../../staging/linkding/kustomization.yaml)**: References `../../base/linkding/` and includes the encrypted environment secret and Ingress.
 - **[`linkding-container-env-secret.yaml`](../../staging/linkding/linkding-container-env-secret.yaml)**: SOPS/Age-encrypted `Secret` (`linkding-container-env`) supplying `LD_SUPERUSER_NAME` and `LD_SUPERUSER_PASSWORD` for automated superuser provisioning.
+- **[`ingress.yaml`](../../staging/linkding/ingress.yaml)**: Configures Traefik `Ingress` routing `linkding-k3s.alanvarghese.dev` and `linkding-talos.alanvarghese.dev` to `linkding:9090`.
 
 ---
 
 ## 🚀 Access & Initial Setup
 
-### 1. Port Forwarding
-Because the service is configured as `ClusterIP`, port-forward it to your local machine:
+### 1. Via Ingress (Cloudflare Tunnel + Traefik)
+- **k3s**: `https://linkding-k3s.alanvarghese.dev`
+- **Talos**: `https://linkding-talos.alanvarghese.dev`
+
+### 2. Via Port-Forward
+You can also port-forward the `ClusterIP` service to your local machine:
 
 ```bash
 kubectl port-forward -n linkding svc/linkding 9090:9090
@@ -52,7 +58,7 @@ kubectl port-forward -n linkding svc/linkding 9090:9090
 
 Open **[http://localhost:9090](http://localhost:9090)** in your browser.
 
-### 2. Superuser Credentials
+### 3. Superuser Credentials
 Initial superuser credentials (`LD_SUPERUSER_NAME`, `LD_SUPERUSER_PASSWORD`) are automatically injected via the SOPS-encrypted `linkding-container-env` secret. If you need to create an additional superuser manually:
 
 ```bash
@@ -88,8 +94,8 @@ Linkding supports browser extensions for Chrome and Firefox as well as bookmarkl
 kubectl get pods -n linkding
 kubectl logs -n linkding -l app=linkding -f
 
-# Check storage binding and secret
-kubectl get pvc,secret -n linkding
+# Check storage binding, secret, and ingress
+kubectl get pvc,secret,ingress -n linkding
 
 # Restart Deployment
 kubectl rollout restart deployment linkding -n linkding
