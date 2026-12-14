@@ -1,12 +1,10 @@
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: infrastucture-controllers
+  name: infrastructure-controllers
   namespace: flux-system
 spec:
   interval: 1m0s
-  # dependsOn:
-  #   - name: infra-configs
   retryInterval: 1m
   timeout: 5m
   sourceRef:
@@ -19,12 +17,10 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: infrastucture-configs
+  name: infrastructure-configs
   namespace: flux-system
 spec:
   interval: 1m0s
-  # dependsOn:
-  #   - name: infra-configs
   retryInterval: 1m
   timeout: 5m
   sourceRef:
@@ -37,12 +33,10 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: infrastucture-networking
+  name: infrastructure-networking
   namespace: flux-system
 spec:
   interval: 1m0s
-  # dependsOn:
-  #   - name: infra-configs
   retryInterval: 1m
   timeout: 5m
   sourceRef:
