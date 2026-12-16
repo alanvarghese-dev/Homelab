@@ -1,15 +1,10 @@
-apiVersion: helm.toolkit.fluxcd.io/v2
+apiVersion: helm.toolkit.fluxcd.io/v2beta2
 kind: HelmRelease
 metadata:
   name: traefik
-  namespace: flux-system
+  namespace: traefik
 spec:
   interval: 30m
-  timeout: 5m
-
-  releaseName: traefik
-  targetNamespace: traefik
-
   chart:
     spec:
       chart: traefik
@@ -17,37 +12,10 @@ spec:
       sourceRef:
         kind: HelmRepository
         name: traefik
-        namespace: flux-system
-      interval: 1h
-
-  install:
-    createNamespace: true
-    remediation:
-      retries: 3
-
-  upgrade:
-    remediation:
-      retries: 3
-
+        namespace: traefik
+      interval: 12h
   values:
-    ingressClass:
-      enabled: true
-      name: traefik
-      isDefaultClass: false
-
-    providers:
-      kubernetesIngress:
-        enabled: true
-
     service:
-      enabled: true
-      spec:
-        type: ClusterIP
-
-    ports:
-      web:
-        enabled: true
-        port: 8000
-        exposedPort: 80
-        expose:
-          default: true
+      externalIPs:
+        - 100.125.227.80
+        - 100.117.121.17
