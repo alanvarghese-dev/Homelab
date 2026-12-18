@@ -50,5 +50,5 @@ spec:
   sourceRef:
     kind: GitRepository
     name: flux-system
-  path: ./infrastructure/configs/staging
+  path: ./infrastructure/config/staging
   prune: true
